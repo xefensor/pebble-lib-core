@@ -34,7 +34,13 @@ var core = require('pebble-watchface-core/readings');
 
 ## Compatibility
 
-The current SDK target is **Pebble Time 2 / Emery**, using **Pebble SDK 4.33.1**.
+The development SDK targets are **Emery / Time 2, Flint / Pebble 2 Duo and Gabbro / Round 2**, using **Pebble SDK 4.44**.
+
+## Version 0.6.1
+
+- Improves inline reading-pair formatting and fallback for compact complications while preserving existing units and supported wire versions.
+- Avoids redundant context and transport work while preserving readings freshness and privacy boundaries.
+- Released for Emery and Gabbro using Pebble SDK 4.44.
 
 ## Version 0.5.2
 
@@ -45,7 +51,7 @@ The current SDK target is **Pebble Time 2 / Emery**, using **Pebble SDK 4.33.1**
 
 ## Development
 
-Use Node 22, Python 3.12 and a C compiler. SDK builds additionally need Pebble SDK 4.33.1 on
+Use Node 22, Python 3.12 and a C compiler. SDK builds additionally need Pebble SDK 4.44 on
 PATH.
 
 ```sh
@@ -61,3 +67,11 @@ Development outputs belong in ignored `build/`; published archives stay frozen.
 ## Licence
 
 [PolyForm Noncommercial 1.0.0](LICENSE). Preserve bundled third-party notices and attribution.
+
+## Version 0.6.0
+
+Builds the readings/cache/transport runtime for Emery and Gabbro with SDK 4.44. Existing APIs, wire versions, observation ages and privacy bounds are unchanged.
+
+This is local release preparation; published downloads above remain frozen.
+
+The additive `WfcReadingPair` API retains the two drawable readings on small-memory hosts. It validates every record of the original five-record v1–v4 packets and shares the existing cache, expiry and privacy rules. `WfcReadings` and `WatchfaceCore` remain source/binary compatible.

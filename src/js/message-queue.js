@@ -119,5 +119,8 @@ module.exports = function createMessageQueue(options) {
   // Coordinators can publish a replacement immediately instead of retaining
   // stale copied bytes behind the shared transport's active settings transfer.
   send.supersedesSnapshots=true;
+  // Every entry settles once, including superseded/overflow entries. The
+  // 15-second deadline starts when a dictionary actually reaches transport.
+  send.managesDeliveryTimeout=true;
   return send;
 };

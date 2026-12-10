@@ -58,7 +58,7 @@ function fixture(overrides={}) {
     const value=subscriptions.filter(sub=>!sub.closed && sub.request.category===category).at(-1);
     assert.ok(value,'missing source '+name); return value.request;
   }
-  return {client,settings,timers,subscriptions,deliveries,callbacks,latest,time:()=>now,
+  return {client,settings,timers,subscriptions,deliveries,callbacks,latest,send:options.send,time:()=>now,
     apiAvailable:value=>{if(value)pebble.subscribeToSource=subscribe;else delete pebble.subscribeToSource;},
     source:(name,value)=>latest(name).onData(value),error:(name,code)=>latest(name).onError({code}),
     packet:()=>decode(deliveries.at(-1)[KEY]),state:()=>{const bytes=Buffer.from(deliveries.at(-1)[STATE_KEY]);
@@ -516,6 +516,16 @@ test('Shared transport coalesces waiting context snapshots to the latest data an
   f.callbacks[0].success();assert.equal(f.deliveries.length,2);
   assert.equal(f.deliveries.at(-1)[REQUEST_KEY],8);assert.equal(f.packet()[0].text,'After reconnect');assert.equal(f.packet()[2].status,0);
   f.callbacks[1].success();f.tick(5000);assert.equal(f.deliveries.length,2);assert.equal(f.client.status().error,'');
+});
+
+test('A shared context boundary can wait behind three settings sends without an early retry',()=>{
+  const f=fixture({queue:true});f.hold(true);
+  for(const name of ['BACKGROUND_COLOR','TEXT_COLOR','ACCENT_COLOR'])f.send({[name]:0xffffff});
+  f.client.refresh(true,46);
+  for(let i=0;i<3;i++){f.tick(12000);f.callbacks[i].success();}
+  assert.equal(f.deliveries.length,4);assert.equal(f.deliveries[3][REQUEST_KEY],46);
+  f.tick(11000);f.callbacks[3].success();f.tick(2000);
+  assert.equal(f.deliveries.length,4,'a valid baseline ACK must not send another boundary');
 });
 
 test('A superseded standalone context transfer is terminal and never changes provider health',()=>{

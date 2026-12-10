@@ -41,7 +41,7 @@ function fixture(overrides={}) {
   const deliveries=[];
   const callbacks=[];
   const logs=[];
-  const settings={language:'en',use12Hour:false};
+  const settings=Object.assign({language:'en',use12Hour:false},overrides.settings);
   const pebble={subscribeToSource:request=>{
     const handle={request,closed:false,unsubscribe(){this.closed=true;}};
     subscriptions.push(handle);
@@ -67,7 +67,7 @@ function fixture(overrides={}) {
     prefError:code=>latest('preferences','complications').onError({code}),
     source:(body,category='test',item='reading')=>latest(category,item).onData(body),
     sourceError:(code,category='test',item='reading')=>latest(category,item).onError({code}),
-    latest,hold:value=>{hold=value;},advance:ms=>{now+=ms;},
+    latest,send:options.send,hold:value=>{hold=value;},advance:ms=>{now+=ms;},
     packet:()=>decode(deliveries.at(-1)[KEY]),
     tick:ms=>{const end=now+ms;let count=0;for(;;){const next=[...timers].filter(([,timer])=>timer.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];
       if(!next)break;assert.ok(++count<1000);now=next[1].at;timers.delete(next[0]);next[1].fn();}now=end;},
@@ -573,6 +573,28 @@ test('Shared transport replaces a waiting complication snapshot with the latest 
   assert.deepEqual(f.logs,[]);
 });
 
+test('A queued reading can wait behind settings and accept its first native ACK without duplicating',()=>{
+  const f=fixture({queue:true});f.hold(true);
+  f.send({BACKGROUND_COLOR:0xffffff});f.client.refresh();f.prefs([preference(0)]);
+  f.source(envelope({shortText:{text:'New reading'}}));
+  f.tick(9000);f.callbacks[0].success();
+  assert.equal(f.deliveries.length,2);assert.equal(f.packet()[0].text,'New reading');
+  f.tick(3000);f.callbacks[1].success();f.tick(4500);
+  assert.equal(f.deliveries.length,2,'a timely ACK must not release a duplicate queued retry');
+  assert.deepEqual(f.logs,[]);
+});
+
+test('After waiting for settings, a genuinely stuck native reading still retries on the queue watchdog',()=>{
+  const f=fixture({queue:true});f.hold(true);
+  f.send({BACKGROUND_COLOR:0xffffff});f.client.refresh();f.prefs([preference(0)]);
+  f.source(envelope({shortText:{text:'New reading'}}));
+  f.tick(9000);f.callbacks[0].success();
+  f.tick(15999);assert.equal(f.deliveries.length,2,'retry waits for 15s in flight and 1s backoff');
+  f.tick(1);assert.equal(f.deliveries.length,3);assert.equal(f.packet()[0].text,'New reading');
+  f.callbacks[2].success();f.tick(5000);assert.equal(f.deliveries.length,3);
+  assert.deepEqual(f.logs,[]);
+});
+
 test('A superseded standalone complication transfer does not retry or become a provider diagnostic',()=>{
   const f=fixture();f.hold(true);f.client.refresh();f.prefs([preference(0)]);
   f.callbacks.at(-1).failure({code:'SUPERSEDED'});const count=f.deliveries.length;
@@ -793,4 +815,56 @@ test('Public label hooks never request or receive private music/notification sou
     assert.ok(!JSON.stringify([...f.values.values()]).includes('Private source name'));
     assert.ok(!JSON.stringify([...f.values.values()]).includes('Must never appear'));
   }
+});
+
+
+test('Opt-in five slots preserve global indices, expiry, privacy and reversible two-slot mode',()=>{
+  const f=fixture({settings:{complicationSlotCount:5}});f.client.refresh();
+  const prefs=Array.from({length:5},(_,i)=>preference(i,'test','reading',i));
+  f.prefs(prefs);
+  f.source({validUntilMs:NOW+10000,instances:Array.from({length:5},(_,i)=>({properties:{value:{shortText:{text:'slot-'+i}}}}))});
+  assert.deepEqual(f.packet().map(s=>s.text),['slot-0','slot-1','slot-2','slot-3','slot-4']);
+  assert.equal(f.client.status().slots.length,5);
+  assert.ok(JSON.parse(f.values.get('watchface-core-complications-v1')).signature.startsWith('five:'));
+  f.settings.complicationSlotCount=2;f.client.configure();f.prefs(prefs);
+  assert.equal(f.client.status().slots.length,2);
+  assert.deepEqual(f.packet().map(s=>s.status),[1,1,0,0,0]);
+  f.settings.complicationSlotCount=5;f.client.configure();f.prefs(prefs);
+  f.source({validUntilMs:NOW+1000,instances:Array.from({length:5},()=>({properties:{value:{shortText:{text:'fresh'}}}}))});
+  f.tick(1001);assert.ok(f.packet().every(s=>s.status===7));
+  f.prefs([preference(4,'notifications','latest')]);
+  f.source(envelope({shortText:{text:'private'}}),'notifications','latest');
+  assert.ok(!JSON.stringify([...f.values]).includes('private'));
+});
+
+test('changing a private slot replaces its subscription even though cache identity is redacted',()=>{
+  const f=fixture({settings:{complicationSlotCount:5}});f.client.refresh();
+  f.prefs([preference(4,'music','track',0,'title')]);
+  const original=f.subscriptions.find(s=>s.request.category==='music');assert.ok(original);
+  f.prefs([preference(4,'music','track',0,'artist')]);
+  assert.equal(original.closed,true);
+  const current=f.subscriptions.filter(s=>!s.closed&&s.request.category==='music').at(-1);
+  assert.ok(current.request.properties.includes('artist'));
+  assert.equal(JSON.parse([...f.values.values()][0]).records[4],null);
+});
+
+
+test('Four-slot layouts subscribe only to the first four and keep separate cache identity',()=>{
+  const f=fixture({settings:{complicationSlotCount:4}});f.client.refresh();
+  const prefs=Array.from({length:5},(_,i)=>preference(i,'test','slot'+i));f.prefs(prefs);
+  assert.deepEqual(f.subscriptions.filter(s=>!s.closed&&s.request.category==='test').map(s=>s.request.item),['slot0','slot1','slot2','slot3']);
+  for(let i=0;i<4;i++)f.source(envelope({shortText:{text:'value'+i}}),'test','slot'+i);
+  assert.deepEqual(f.packet().map(s=>s.text),['value0','value1','value2','value3','']);
+  const stored=JSON.parse(f.values.get('watchface-core-complications-v1'));
+  assert.ok(stored.signature.startsWith('four:'));assert.equal(stored.records.length,4);
+  f.restart();f.client.refresh();f.prefs(prefs);
+  assert.deepEqual(f.packet().slice(0,4).map(s=>s.text),['value0','value1','value2','value3']);
+  assert.equal(f.packet()[0].validUntil,stored.records[0].validUntil);
+  f.settings.complicationSlotCount=5;f.client.configure();f.prefs(prefs);
+  assert.deepEqual(f.packet().map(s=>s.status),[1,1,1,1,1]);
+  f.settings.complicationSlotCount=4;f.client.configure();f.prefs([preference(3,'notifications','latest')]);
+  f.source(envelope({shortText:{text:'four-private-body'}}),'notifications','latest');
+  assert.ok(!JSON.stringify([...f.values]).includes('four-private-body'));
+  f.settings.complicationSlotCount=3;f.client.configure();f.prefs(prefs);
+  assert.equal(f.client.status().slots.length,2);
 });

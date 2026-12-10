@@ -1,9 +1,17 @@
-# Host contract — published 0.5.2
+# Host contract
+
+## Optional reading pages — 0.6.1-dev.0 local candidate
+
+`createComplications` reads `getSettings().complicationSlotCount`: `4` opts into the first four global slots and `5` into all five; other values retain the default two-slot behaviour. Call `configure()` after changing this choice. Old subscriptions and delivery generations are cancelled; four/five-slot caches use separate `four:` / `five:` identities while `two:` stays unchanged. Global slot identity, permissions, original expiry and private-data exclusions remain authoritative.
+
+The existing five-record wire format and native `WfcReadings` support this mode. The host owns visible pairs and user-triggered paging, without refreshing sources on each gesture. Other consumers retain their current pins.
+
+## Earlier additive interfaces
 
 The core supplies state and decisions. A watchface supplies its platform APIs,
 persistence namespace, settings, drawing and event ownership.
 
-This contract describes the published 0.5.2 library, additive to 0.5.1
+This contract describes the unpublished 0.5.2-dev.0 candidate, additive to 0.5.1
 and including the legacy 0.4.1 context interface. See the [project README](../README.md)
 for package downloads, [release guide](GITHUB-RELEASES.md) for publishing, and
 [maintainer notes](../AGENTS.md) for validation and change boundaries. A new
@@ -36,9 +44,7 @@ registered by either entrypoint.
 
 Both native state types compile the same shared cache/freshness implementation.
 There is no cast between their different layouts or macro-dependent public
-layout. A consumer must rebuild against its own pinned package when upgrading;
-the current standalone release is 0.5.2. Newer app-bundled snapshots do not
-change that release or automatically repin another consumer.
+layout. A consumer must still rebuild against its pinned 0.5.0 package.
 
 ### Additional snapshot channels
 

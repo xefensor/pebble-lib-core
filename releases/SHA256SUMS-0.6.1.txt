@@ -1,0 +1,2 @@
+cb25fdfed412af78290318f023241e1dbddadc8683a4d48b7760706e1087781e  pebble-watchface-core-0.6.1-sdk.zip
+4e145a5e93cb10faedad68f069814468d8e3002e0b251e0c373eaf5c6c8c0beb  pebble-watchface-core-0.6.1.tgz

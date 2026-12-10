@@ -243,9 +243,11 @@ module.exports = function createContext(options) {
         sending=false;
         pump();
       }
-      // The shared transport can wait behind another bounded transfer. Its
-      // own watchdog owns a stuck native send; leave room for that queue here.
-      deliveryTimer=options.later(function() { finish(false); },45000);
+      // A boundary can wait behind queued settings without having been sent.
+      // Keep the fallback watchdog for transports without an in-flight one.
+      if (options.send.managesDeliveryTimeout !== true) {
+        deliveryTimer=options.later(function() { finish(false); },45000);
+      }
       try { options.send(payload(),function() { finish(true); },function(error) { finish(false,error); }); }
       catch (ignored) { finish(false); }
     }
